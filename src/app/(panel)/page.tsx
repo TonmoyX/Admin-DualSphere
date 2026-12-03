@@ -8,7 +8,8 @@ import { Area, AreaChart, Bar, BarChart, CartesianGrid, XAxis, YAxis } from "rec
 import { Ago, bytes, humanize, PageHeader, Spinner } from "@/components/admin/common";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
-import { get } from "@/lib/api";
+import { errorMessage, get } from "@/lib/api";
+import { Button } from "@/components/ui/button";
 
 interface Stats {
   totals: Record<string, number> & { storage: string };
@@ -20,8 +21,26 @@ const postsChart = { identity: { label: "Identity", color: "var(--chart-1)" }, a
 const usersChart = { signups: { label: "Sign-ups", color: "var(--chart-3)" }, comments: { label: "Comments", color: "var(--chart-4)" } } satisfies ChartConfig;
 
 export default function Dashboard() {
-  const { data, isLoading } = useQuery({ queryKey: ["stats"], queryFn: () => get<Stats>("/admin/stats"), refetchInterval: 30_000 });
-  if (isLoading || !data) return <Spinner className="mx-auto mt-20 size-6" />;
+  const { data, isLoading, error, refetch, isFetching } = useQuery({ queryKey: ["stats"], queryFn: () => get<Stats>("/admin/stats"), refetchInterval: 30_000 });
+  if (isLoading) {
+    return (
+      <div className="mt-20 flex flex-col items-center gap-3 text-sm text-muted-foreground">
+        <Spinner className="size-6" />
+        <span>Loading dashboard… (the server may take up to a minute to wake up)</span>
+      </div>
+    );
+  }
+  // Don't spin forever: show what went wrong and let the admin retry
+  if (error || !data) {
+    return (
+      <div className="mx-auto mt-20 max-w-md rounded-xl border border-destructive/30 bg-destructive/5 p-5 text-center text-sm">
+        <AlertTriangle className="mx-auto mb-2 size-6 text-destructive" />
+        <p className="font-medium">Couldn&apos;t load the dashboard</p>
+        <p className="mt-1 text-muted-foreground">{error ? errorMessage(error) : "No data received"}</p>
+        <Button size="sm" className="mt-4" onClick={() => refetch()} disabled={isFetching}>{isFetching && <Spinner />} Try again</Button>
+      </div>
+    );
+  }
   const t = data.totals;
 
   const cards = [
