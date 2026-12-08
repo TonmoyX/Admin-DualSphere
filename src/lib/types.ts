@@ -168,4 +168,6 @@ export interface Settings {
     similarityThreshold: number;
     requireMfaForIdentityLookup: boolean;
   };
+  /** Android app updates (missing on older APIs) */
+  app?: { latestVersionCode: number; latestVersionName: string; minVersionCode: number; apkUrl: string | null; releaseNotes: string };
 }

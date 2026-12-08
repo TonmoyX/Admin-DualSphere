@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Gauge, Globe, Save, Shield, ToggleLeft, X } from "lucide-react";
+import { Gauge, Globe, Save, Shield, Smartphone, ToggleLeft, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { PageHeader, Spinner } from "@/components/admin/common";
@@ -37,9 +37,11 @@ export default function SettingsPage() {
   return <SettingsForm saved={data} />;
 }
 
+const NO_APP: NonNullable<Settings["app"]> = { latestVersionCode: 0, latestVersionName: "", minVersionCode: 0, apkUrl: null, releaseNotes: "" };
+
 function SettingsForm({ saved }: { saved: Settings }) {
   const qc = useQueryClient();
-  const [s, setS] = useState<Settings>(() => structuredClone(saved));
+  const [s, setS] = useState<Settings>(() => ({ ...structuredClone(saved), app: saved.app ?? { ...NO_APP } }));
   const [word, setWord] = useState("");
 
   const save = useMutation({
@@ -67,6 +69,7 @@ function SettingsForm({ saved }: { saved: Settings }) {
           <TabsTrigger value="features"><ToggleLeft /> Features</TabsTrigger>
           <TabsTrigger value="limits"><Gauge /> Limits</TabsTrigger>
           <TabsTrigger value="moderation"><Shield /> Moderation</TabsTrigger>
+          <TabsTrigger value="app"><Smartphone /> Android app</TabsTrigger>
         </TabsList>
 
         <TabsContent value="site" className="rounded-xl border bg-card px-5 py-2">
@@ -155,6 +158,28 @@ function SettingsForm({ saved }: { saved: Settings }) {
             <Switch checked={s.moderation.requireMfaForIdentityLookup} onCheckedChange={(v) => set("moderation", { requireMfaForIdentityLookup: v })} />
           </Row>
           {saveBar("moderation")}
+        </TabsContent>
+
+        <TabsContent value="app" className="rounded-xl border bg-card px-5 py-2">
+          {(() => {
+            const app = s.app ?? NO_APP;
+            const setApp = (patch: Partial<typeof app>) => set("app", patch);
+            return (
+              <>
+                <p className="border-b py-4 text-sm text-muted-foreground">
+                  Publish a new APK: copy its <b>version code</b> and <b>APK link</b> from the Expo build page and save. Everyone on an older
+                  build gets an &quot;Update available&quot; prompt in the app and can download and install it from there. Small fixes reach the
+                  app automatically (over-the-air) and don&apos;t need anything here.
+                </p>
+                <Row label="Latest version code" desc="The build number of the new APK (Expo build page → Version code). 0 = nothing published."><Num value={app.latestVersionCode} min={0} max={1000000} onChange={(n) => setApp({ latestVersionCode: n })} /></Row>
+                <Row label="Version name" desc="Shown to people, e.g. 1.0.5."><Input value={app.latestVersionName} maxLength={20} placeholder="1.0.0" onChange={(e) => setApp({ latestVersionName: e.target.value })} /></Row>
+                <Row label="APK download link" desc="https:// link to the .apk (Expo build page → Install / Application archive)."><Input value={app.apkUrl ?? ""} placeholder="https://expo.dev/artifacts/eas/….apk" onChange={(e) => setApp({ apkUrl: e.target.value.trim() || null })} /></Row>
+                <Row label="What's new" desc="Shown in the update prompt."><Textarea value={app.releaseNotes} maxLength={1000} onChange={(e) => setApp({ releaseNotes: e.target.value })} /></Row>
+                <Row label="Force update below version code" desc="Builds older than this must update before they can use the app (for breaking changes). 0 = never force."><Num value={app.minVersionCode} min={0} max={1000000} onChange={(n) => setApp({ minVersionCode: n })} /></Row>
+                {saveBar("app")}
+              </>
+            );
+          })()}
         </TabsContent>
       </Tabs>
     </>
