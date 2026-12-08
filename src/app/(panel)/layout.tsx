@@ -70,6 +70,10 @@ export default function PanelLayout({ children }: { children: ReactNode }) {
       toast.info(`Ban appeal from @${p.username}`, { action: { label: "Review", onClick: () => router.push("/appeals") } });
       qc.invalidateQueries({ queryKey: ["appeals"] });
     };
+    const onVerification = (p: { username: string }) => {
+      toast.info(`Verification request from @${p.username}`, { action: { label: "Review", onClick: () => router.push("/verification") } });
+      qc.invalidateQueries({ queryKey: ["verification"] });
+    };
     const onRevoked = () => { setMe(null); router.replace("/login"); };
     const onPerms = () => { void refetch(); toast.info("Your permissions were updated by an admin"); };
     s.on("admin:report", onReport);
@@ -78,6 +82,7 @@ export default function PanelLayout({ children }: { children: ReactNode }) {
     s.on("presence", onPresence);
     s.on("admin:feedback", onFeedback);
     s.on("admin:appeal", onAppeal);
+    s.on("admin:verification", onVerification);
     s.on("session:revoked", onRevoked);
     s.on("permissions:update", onPerms);
     return () => {
@@ -88,6 +93,7 @@ export default function PanelLayout({ children }: { children: ReactNode }) {
       s.off("presence", onPresence);
       s.off("admin:feedback", onFeedback);
       s.off("admin:appeal", onAppeal);
+      s.off("admin:verification", onVerification);
       s.off("session:revoked", onRevoked);
     };
   }, [me, qc, router, setMe, refetch]);

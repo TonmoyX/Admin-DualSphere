@@ -113,7 +113,7 @@ function UserSheet({ id, onClose }: { id: string | null; onClose: () => void }) 
               <div className="grid grid-cols-2 gap-2">
                 {can("users.manage") && (
                   <Button variant="outline" size="sm" onClick={() => update.mutate({ isVerified: !u.isVerified })}>
-                    <UserCheck /> {u.isVerified ? "Unverify" : "Mark verified"}
+                    <UserCheck /> {u.isVerified ? "Remove badge" : "Give badge"}
                   </Button>
                 )}
                 {can("users.manage") && u.abuseScore > 0 && (

@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import {
   Activity, Ban, ExternalLink, FileText, Flag, Fingerprint, Image as ImageIcon, LayoutDashboard, LogOut, MessageSquare,
-  MessageSquareWarning, ScrollText, Settings, Shield, UserCog, Users, UsersRound, Megaphone, Store, Banknote, CreditCard, LineChart, BarChart3, ShieldAlert, Scale, FileSearch, ChevronDown } from "lucide-react";
+  MessageSquareWarning, ScrollText, Settings, Shield, UserCog, Users, UsersRound, Megaphone, Store, Banknote, CreditCard, LineChart, BarChart3, ShieldAlert, Scale, FileSearch, ChevronDown, BadgeCheck } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -19,7 +19,7 @@ import { MiniAvatar, RolePill } from "./common";
 
 const FRONTEND = process.env.NEXT_PUBLIC_FRONTEND_URL ?? "http://localhost:3000";
 
-type Item = { href: string; label: string; Icon: typeof Users; admin?: boolean; perm?: Permission; badge?: "reports" | "flags" | "appeals" };
+type Item = { href: string; label: string; Icon: typeof Users; admin?: boolean; perm?: Permission; badge?: "reports" | "flags" | "appeals" | "verification" };
 const groups: { label: string; items: Item[] }[] = [
   { label: "Overview", items: [{ href: "/", label: "Dashboard", Icon: LayoutDashboard, perm: "dashboard.view" }] },
   {
@@ -37,6 +37,7 @@ const groups: { label: string; items: Item[] }[] = [
     items: [
       { href: "/users", label: "Users", Icon: Users, perm: "users.view" },
       { href: "/appeals", label: "Ban appeals", Icon: Scale, badge: "appeals", perm: "users.ban" },
+      { href: "/verification", label: "Verification", Icon: BadgeCheck, badge: "verification", perm: "users.manage" },
       { href: "/communities", label: "Communities", Icon: UsersRound, perm: "communities.view" },
     ],
   },
@@ -95,6 +96,12 @@ export function AppSidebar({ online }: { online: number | null }) {
     refetchInterval: 60_000,
     enabled: can("users.ban"),
   });
+  const { data: verification } = useQuery({
+    queryKey: ["verification", "count"],
+    queryFn: () => get<{ pending: number }>("/admin/verification-requests/count"),
+    refetchInterval: 60_000,
+    enabled: can("users.manage"),
+  });
 
   return (
     <Sidebar collapsible="icon">
@@ -111,7 +118,7 @@ export function AppSidebar({ online }: { online: number | null }) {
         {groups.map((g) => {
           const items = g.items.filter((i) => (!i.admin || isAdmin) && (!i.perm || can(i.perm)));
           if (!items.length) return null;
-          const countOf = (i: Item) => (i.badge === "reports" ? stats?.totals.pending_reports : i.badge === "flags" ? stats?.totals.flagged_posts : i.badge === "appeals" ? appeals?.pending : 0) ?? 0;
+          const countOf = (i: Item) => (i.badge === "reports" ? stats?.totals.pending_reports : i.badge === "flags" ? stats?.totals.flagged_posts : i.badge === "appeals" ? appeals?.pending : i.badge === "verification" ? verification?.pending : 0) ?? 0;
           // In icon-only mode there are no section headers, so every item shows
           const open = sidebarState === "collapsed" || isOpen(g.label);
           const hiddenCount = open ? 0 : items.reduce((n, i) => n + countOf(i), 0);
