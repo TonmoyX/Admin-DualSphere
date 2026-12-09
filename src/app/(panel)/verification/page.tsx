@@ -1,8 +1,8 @@
 "use client";
 
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BadgeCheck, Check, ExternalLink, X } from "lucide-react";
-import { useState } from "react";
+import { BadgeCheck, Check, ExternalLink, IdCard, ShieldAlert, Trash2, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Ago, FilterChips, MiniAvatar, PageHeader, Pagination, Spinner, StatusPill } from "@/components/admin/common";
 import { Badge } from "@/components/ui/badge";
@@ -10,19 +10,24 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { errorMessage, get, post } from "@/lib/api";
+import { del, errorMessage, get, getBlob, post } from "@/lib/api";
 
 type Category = "creator" | "public_figure" | "business" | "organization" | "journalist" | "other";
 const CATEGORY: Record<Category, string> = {
   creator: "Creator", public_figure: "Public figure", business: "Business / brand",
   organization: "Organization", journalist: "Journalist / media", other: "Other",
 };
+type DocSide = "passport" | "front" | "back";
+const DOC_TYPE = { passport: "Passport", national_id: "National ID card" } as const;
+const SIDE: Record<DocSide, string> = { passport: "Passport photo page", front: "ID card — front", back: "ID card — back" };
 interface Req {
   id: string;
   fullName: string;
   category: Category;
   reason: string;
   links: string[];
+  documentType: keyof typeof DOC_TYPE | null;
+  documents: { id: string; side: DocSide }[];
   status: "pending" | "approved" | "rejected";
   adminNote: string | null;
   createdAt: string;
@@ -44,6 +49,22 @@ export default function VerificationPage() {
   const [deciding, setDeciding] = useState<{ req: Req; decision: "approve" | "reject" } | null>(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [removing, setRemoving] = useState<Req | null>(null);
+
+  const remove = async () => {
+    if (!removing) return;
+    setBusy(true);
+    try {
+      await del(`/admin/verification-requests/${removing.id}`);
+      toast.success("Request deleted");
+      qc.invalidateQueries({ queryKey: ["verification"] });
+      setRemoving(null);
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const { data, isLoading } = useQuery({
     queryKey: ["verification", status, page],
@@ -91,6 +112,9 @@ export default function VerificationPage() {
               <Badge variant="outline">{CATEGORY[r.category]}</Badge>
               {r.user.isVerified && r.status === "pending" && <Badge variant="outline">Already has the badge</Badge>}
               <span className="ml-auto text-xs text-muted-foreground"><Ago date={r.createdAt} /></span>
+              <Button size="icon" variant="ghost" className="size-7 text-muted-foreground hover:text-destructive" aria-label="Delete request" title="Delete request" onClick={() => setRemoving(r)}>
+                <Trash2 className="size-4" />
+              </Button>
             </div>
 
             <div className="mb-3 grid gap-1 rounded-lg bg-muted/60 p-3 text-xs sm:grid-cols-2">
@@ -111,6 +135,22 @@ export default function VerificationPage() {
                   </li>
                 ))}
               </ul>
+            )}
+
+            {r.status === "pending" && (
+              <div className="mt-3 rounded-lg border p-3">
+                <p className="mb-2 flex items-center gap-1.5 text-xs font-medium">
+                  <IdCard className="size-4" /> {r.documentType ? DOC_TYPE[r.documentType] : "No ID document"}
+                  <span className="font-normal text-muted-foreground">· private — deleted after you decide; each view is logged</span>
+                </p>
+                {r.documents.length > 0 ? (
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {r.documents.map((d) => <DocImage key={d.id} requestId={r.id} doc={d} />)}
+                  </div>
+                ) : (
+                  <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><ShieldAlert className="size-4" /> This request was sent before ID documents were required.</p>
+                )}
+              </div>
             )}
 
             {r.status !== "pending" && (
@@ -137,6 +177,23 @@ export default function VerificationPage() {
         )}
       </div>
       {data && data.total > 20 && <div className="mt-4 rounded-xl border bg-card"><Pagination page={page} total={data.total} limit={20} onPage={setPage} /></div>}
+
+      <Dialog open={!!removing} onOpenChange={(o) => { if (!o) setRemoving(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete this request?</DialogTitle>
+            <DialogDescription>
+              The request from @{removing?.user.username} and any ID photos with it are erased from the database for good — this can&apos;t be undone.
+              {removing?.status === "approved" && " Their badge stays; remove it from Users if needed."}
+              {removing?.status === "rejected" && " They'll be able to apply again right away."}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setRemoving(null)}>Cancel</Button>
+            <Button variant="destructive" disabled={busy} onClick={remove}>{busy && <Spinner />} Delete</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={!!deciding} onOpenChange={(o) => { if (!o) { setDeciding(null); setNote(""); } }}>
         <DialogContent>
@@ -167,5 +224,40 @@ export default function VerificationPage() {
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+/** ID image: fetched with the admin session only when "Show" is pressed, kept in memory, never cached by the browser. */
+function DocImage({ requestId, doc }: { requestId: string; doc: { id: string; side: DocSide } }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
+
+  const show = async () => {
+    setLoading(true);
+    try {
+      setUrl(URL.createObjectURL(await getBlob(`/admin/verification-requests/${requestId}/documents/${doc.id}`)));
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <figure className="overflow-hidden rounded-md border bg-muted/40">
+      {url ? (
+        <a href={url} target="_blank" rel="noreferrer">
+          {/* eslint-disable-next-line @next/next/no-img-element -- blob: URL, not optimisable */}
+          <img src={url} alt={SIDE[doc.side]} className="max-h-72 w-full object-contain bg-black/5" />
+        </a>
+      ) : (
+        <button type="button" onClick={show} disabled={loading} className="flex h-40 w-full flex-col items-center justify-center gap-1 text-xs text-muted-foreground hover:bg-muted">
+          {loading ? <Spinner className="size-5" /> : <IdCard className="size-6" />}
+          {loading ? "Opening…" : "Show document"}
+        </button>
+      )}
+      <figcaption className="border-t px-2 py-1 text-xs text-muted-foreground">{SIDE[doc.side]}</figcaption>
+    </figure>
   );
 }

@@ -71,6 +71,17 @@ export const put = <T>(path: string, body?: unknown) => api<T>(path, { method: "
 export const patch = <T>(path: string, body?: unknown) => api<T>(path, { method: "PATCH", body: body ?? {} });
 export const del = <T>(path: string, body?: unknown) => api<T>(path, { method: "DELETE", body });
 
+/** A private file (e.g. an ID document image) as a Blob — same cookie auth + one refresh as api(). */
+export async function getBlob(path: string, retry = true): Promise<Blob> {
+  const res = await fetch(`${API_URL}/api/v1${path}`, { credentials: "include", cache: "no-store" });
+  if (retry && res.status === 401 && (await refreshSession()) === "ok") return getBlob(path, false);
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new ApiError(res.status, data?.error?.code ?? "HTTP_ERROR", data?.error?.message ?? `Request failed (${res.status})`);
+  }
+  return res.blob();
+}
+
 /** Keeps the session warm so access tokens rarely expire mid-use. */
 export async function refreshNow() {
   return (await refreshSession()) === "ok";
