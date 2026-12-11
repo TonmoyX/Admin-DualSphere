@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Gauge, Globe, Save, Shield, Smartphone, ToggleLeft, X } from "lucide-react";
+import { Gauge, Globe, Save, Shield, Smartphone, Sparkles, ToggleLeft, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { PageHeader, Spinner } from "@/components/admin/common";
@@ -38,10 +38,64 @@ export default function SettingsPage() {
 }
 
 const NO_APP: NonNullable<Settings["app"]> = { latestVersionCode: 0, latestVersionName: "", minVersionCode: 0, apkUrl: null, releaseNotes: "" };
+const NO_AI: NonNullable<Settings["ai"]> = {
+  enabled: true, perDay: 20, imagesEnabled: true, maxImagesPerMessage: 4, voiceEnabled: true, anonCheckEnabled: true,
+  chatModel: "openai/gpt-oss-120b", visionModel: "qwen/qwen3.8-27b", maxReplyTokens: 1500,
+};
+type AiStats = {
+  provider: "groq" | "demo" | null;
+  today: { requests: number; users: number; capped: number };
+  last7Days: { day: string; requests: number; users: number }[];
+  saved: { chats: number; messages: number; owners: number };
+};
+
+/** Usage at a glance — counts only; nobody's chat text or pictures are ever shown. */
+function AiUsage() {
+  const { data } = useQuery({ queryKey: ["admin-ai-stats"], queryFn: () => get<AiStats>("/admin/ai/stats"), refetchInterval: 60_000 });
+  if (!data) return <div className="py-6"><Spinner className="mx-auto size-5" /></div>;
+  const max = Math.max(1, ...data.last7Days.map((d) => d.requests));
+  return (
+    <div className="space-y-4 border-b py-4">
+      {data.provider !== "groq" && (
+        <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-300">
+          {data.provider === "demo"
+            ? "No GROQ_API_KEY on the server — the AI gives demo replies (development only)."
+            : "No GROQ_API_KEY on the server — the AI is off for everyone until it's added in the server environment."}
+        </p>
+      )}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {[
+          ["Requests today", data.today.requests],
+          ["People using AI today", data.today.users],
+          ["Hit today's limit", data.today.capped],
+          ["Saved chats", data.saved.chats],
+        ].map(([label, n]) => (
+          <div key={label} className="rounded-lg border bg-background px-3 py-2.5">
+            <p className="text-xs text-muted-foreground">{label}</p>
+            <p className="text-xl font-bold tabular-nums">{Number(n).toLocaleString()}</p>
+          </div>
+        ))}
+      </div>
+      <div>
+        <p className="mb-2 text-xs font-medium text-muted-foreground">Requests, last 7 days</p>
+        <div className="flex h-24 items-end gap-2">
+          {data.last7Days.map((d) => (
+            <div key={d.day} className="flex flex-1 flex-col items-center gap-1" title={`${d.day}: ${d.requests} requests by ${d.users} people`}>
+              <span className="text-[10px] tabular-nums text-muted-foreground">{d.requests}</span>
+              <div className="w-full rounded-t bg-primary/70" style={{ height: `${Math.max(2, (d.requests / max) * 64)}px` }} />
+              <span className="text-[10px] text-muted-foreground">{new Date(d.day).toLocaleDateString(undefined, { weekday: "short" })}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+      <p className="text-xs text-muted-foreground">{data.saved.messages.toLocaleString()} messages in {data.saved.chats.toLocaleString()} chats from {data.saved.owners.toLocaleString()} people. Chat text and pictures are private to each person and are not visible here.</p>
+    </div>
+  );
+}
 
 function SettingsForm({ saved }: { saved: Settings }) {
   const qc = useQueryClient();
-  const [s, setS] = useState<Settings>(() => ({ ...structuredClone(saved), app: saved.app ?? { ...NO_APP } }));
+  const [s, setS] = useState<Settings>(() => ({ ...structuredClone(saved), app: saved.app ?? { ...NO_APP }, ai: saved.ai ?? { ...NO_AI } }));
   const [word, setWord] = useState("");
 
   const save = useMutation({
@@ -69,6 +123,7 @@ function SettingsForm({ saved }: { saved: Settings }) {
           <TabsTrigger value="features"><ToggleLeft /> Features</TabsTrigger>
           <TabsTrigger value="limits"><Gauge /> Limits</TabsTrigger>
           <TabsTrigger value="moderation"><Shield /> Moderation</TabsTrigger>
+          <TabsTrigger value="ai"><Sparkles /> AI</TabsTrigger>
           <TabsTrigger value="app"><Smartphone /> Android app</TabsTrigger>
         </TabsList>
 
@@ -158,6 +213,36 @@ function SettingsForm({ saved }: { saved: Settings }) {
             <Switch checked={s.moderation.requireMfaForIdentityLookup} onCheckedChange={(v) => set("moderation", { requireMfaForIdentityLookup: v })} />
           </Row>
           {saveBar("moderation")}
+        </TabsContent>
+
+        <TabsContent value="ai" className="rounded-xl border bg-card px-5 py-2">
+          {(() => {
+            const ai = s.ai ?? NO_AI;
+            const setAi = (patch: Partial<typeof ai>) => set("ai", patch);
+            return (
+              <>
+                <AiUsage />
+                <Row label="AI assistant" desc="Master switch for DualSphere AI (chat and every AI tool below) on the website and the app.">
+                  <Switch checked={ai.enabled} onCheckedChange={(v) => setAi({ enabled: v })} />
+                </Row>
+                <Row label="Requests per person per day" desc="Each chat message and each anonymity check uses one. 0 stops new requests for everyone."><Num value={ai.perDay} min={0} max={1000} onChange={(n) => setAi({ perDay: n })} /></Row>
+                <Row label="Pictures in chat" desc="Let people attach pictures for the AI to look at.">
+                  <Switch checked={ai.imagesEnabled} onCheckedChange={(v) => setAi({ imagesEnabled: v })} />
+                </Row>
+                <Row label="Pictures per message"><Num value={ai.maxImagesPerMessage} min={1} max={4} onChange={(n) => setAi({ maxImagesPerMessage: n })} /></Row>
+                <Row label="Voice input" desc="Speak instead of typing (speech is turned into text, not stored). Capped at 60 recordings an hour per person.">
+                  <Switch checked={ai.voiceEnabled} onCheckedChange={(v) => setAi({ voiceEnabled: v })} />
+                </Row>
+                <Row label="Anonymity check" desc="“Could this reveal who you are?” button on anonymous drafts.">
+                  <Switch checked={ai.anonCheckEnabled} onCheckedChange={(v) => setAi({ anonCheckEnabled: v })} />
+                </Row>
+                <Row label="Chat model" desc="Groq model id for replies and anonymity checks."><Input value={ai.chatModel} maxLength={80} onChange={(e) => setAi({ chatModel: e.target.value })} /></Row>
+                <Row label="Picture model" desc="Groq vision model that reads attached pictures."><Input value={ai.visionModel} maxLength={80} onChange={(e) => setAi({ visionModel: e.target.value })} /></Row>
+                <Row label="Max reply length (tokens)" desc="Longer replies use more of the provider's free quota."><Num value={ai.maxReplyTokens} min={200} max={8000} step={100} onChange={(n) => setAi({ maxReplyTokens: n })} /></Row>
+                {saveBar("ai")}
+              </>
+            );
+          })()}
         </TabsContent>
 
         <TabsContent value="app" className="rounded-xl border bg-card px-5 py-2">

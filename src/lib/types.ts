@@ -168,6 +168,18 @@ export interface Settings {
     similarityThreshold: number;
     requireMfaForIdentityLookup: boolean;
   };
+  /** AI assistant (missing on older APIs) */
+  ai?: {
+    enabled: boolean;
+    perDay: number;
+    imagesEnabled: boolean;
+    maxImagesPerMessage: number;
+    voiceEnabled: boolean;
+    anonCheckEnabled: boolean;
+    chatModel: string;
+    visionModel: string;
+    maxReplyTokens: number;
+  };
   /** Android app updates (missing on older APIs) */
   app?: { latestVersionCode: number; latestVersionName: string; minVersionCode: number; apkUrl: string | null; releaseNotes: string };
 }
